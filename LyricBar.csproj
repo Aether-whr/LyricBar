@@ -15,7 +15,7 @@
     <Product>LyricBar</Product>
     <AssemblyTitle>任务栏歌词条</AssemblyTitle>
     <Description>在 Windows 任务栏里显示当前播放的歌词</Description>
-    <Version>1.2.17</Version>
+    <Version>1.2.18</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

@@ -35,6 +35,7 @@ public partial class EmbeddedBar : Window
     private int _tickCount;
     private bool _controlsOpen;
     private bool _overflow;
+    private (bool Left, bool Right, double View) _fadeKey = (false, false, -1);
     private bool _shown = true;
     private bool _firstPaint = true;
     private int _visVotes;
@@ -935,24 +936,38 @@ public partial class EmbeddedBar : Window
         UpdateScroll();
     }
 
-    /// <summary>歌词左右两端线性渐隐；短句不渐隐，避免把字割掉。</summary>
+    /// <summary>歌词左右两端线性渐隐；只渐隐「真正被裁掉」的那一侧，短句/滚到头的侧边不渐隐。</summary>
     private void ApplyFade()
     {
-        // 律动条在旁边时，右端始终渐隐一点，避免文字硬切在律动条边上
-        var rightOnly = _settings.VizEnabled && VizHost.Visibility == Visibility.Visible;
-        LyricHost.OpacityMask = rightOnly ? EdgeFade(LyricHost, left: false) : FadeMask(LyricHost, _overflow);
+        UpdateLyricFade();
         ApplyTrackFade();
     }
 
-    /// <summary>只在一端渐隐（律动条占位时用）。</summary>
-    private LinearGradientBrush? EdgeFade(FrameworkElement host, bool left)
+    /// <summary>按当前滚动位置重算歌词的渐隐：哪边还有没显示出来的字，哪边才在边界处渐隐。</summary>
+    private void UpdateLyricFade()
+    {
+        var view = LyricHost.ActualWidth;
+        var extent = TextStack.ActualWidth;
+        var off = TextStack.Margin.Left;          // 动画中的当前偏移（<= 0）
+        var over = view > 0 && extent > view + 2;
+
+        var left = over && off < -0.5;
+        var right = over && off + extent > view + 0.5;
+
+        var key = (left, right, Math.Round(view));
+        if (key == _fadeKey) return;
+        _fadeKey = key;
+
+        LyricHost.OpacityMask = BuildLyricFade(left, right, view);
+    }
+
+    private LinearGradientBrush? BuildLyricFade(bool left, bool right, double width)
     {
         var fade = Math.Clamp(_settings.EmbFade, 0, 60);
-        var width = host.ActualWidth;
-
-        if (fade <= 0 || width < 8) return null;
+        if (fade <= 0 || width < 8 || (!left && !right)) return null;
 
         var f = Math.Min(0.45, fade / width);
+        var clear = Color.FromArgb(0, 0, 0, 0);
         var brush = new LinearGradientBrush
         {
             StartPoint = new Point(0, 0),
@@ -960,11 +975,11 @@ public partial class EmbeddedBar : Window
             MappingMode = BrushMappingMode.RelativeToBoundingBox,
         };
 
-        brush.GradientStops.Add(new GradientStop(left ? Color.FromArgb(0, 0, 0, 0) : Colors.Black, 0));
-        brush.GradientStops.Add(new GradientStop(Colors.Black, left ? f : 1 - f));
-        brush.GradientStops.Add(new GradientStop(left ? Colors.Black : Color.FromArgb(0, 0, 0, 0), 1));
+        brush.GradientStops.Add(new GradientStop(left ? clear : Colors.Black, 0));
+        brush.GradientStops.Add(new GradientStop(Colors.Black, left ? f : 0));
+        brush.GradientStops.Add(new GradientStop(Colors.Black, right ? 1 - f : 1));
+        brush.GradientStops.Add(new GradientStop(right ? clear : Colors.Black, 1));
         brush.Freeze();
-
         return brush;
     }
 
@@ -1147,6 +1162,10 @@ public partial class EmbeddedBar : Window
             TryAttach();
             return;
         }
+
+        // 走马灯是动画驱动的，每帧都要按当前偏移重算「哪一侧被裁掉」，
+        // 这样渐隐才会跟着内容的边界走（静止只右渐隐、滚动两头都渐隐）。
+        UpdateLyricFade();
 
         // 设置窗口开着的时候冻结布局与配色：那期间托盘矩形本来就在跳，
         // 跟着重排就会看到条「跳一下 / 颜色变一下」。

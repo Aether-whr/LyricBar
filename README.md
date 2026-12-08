@@ -2,7 +2,7 @@
 
 不想自己编译的话，直接下安装包：
 
-**[LyricBar-Setup.exe](https://github.com/Aether-whr/LyricBar/releases/download/v1.2.17/LyricBar-Setup.exe)** —— 67 MB，单文件，双击即装。
+**[LyricBar-Setup.exe](https://github.com/Aether-whr/LyricBar/releases/download/v1.2.18/LyricBar-Setup.exe)** —— 67 MB，单文件，双击即装。
 
 - 装到 `%LOCALAPPDATA%\Programs\LyricBar`，自动建桌面和开始菜单快捷方式，并把卸载入口写进「应用和功能」
 - 不需要预装 .NET：程序本体自带 .NET 8 运行时
@@ -94,7 +94,7 @@ dist\LyricBar.exe
 | 文字光晕 | 无卡片模式（纯文字）下文字直接压在任务栏/壁纸上，一律挂 `DropShadowEffect` 柔化边缘：默认 `BlurRadius=6`，背景不透明度低于 60% 时加到 9。卡片模式本身有底色，不加阴影，免得发脏 |
 | 自适应速度 | 打开「自适应滚动」后，速度不再固定：用「这句还剩多少时间」倒推——`速度 = 这句需要走的距离 ÷ (剩余时间 − 首尾停顿)`，夹在 8–420 px/s。长句配长时长不会慢悠悠滚，短句也不会滚到一半就被换行打断。整句都不需要滚时不动。剩余时间来自下一句的时间戳；播放器不上报时间轴时回落到固定速度 |
 | 歌词占满 | 歌词区左端贴住封面、右端一直延伸到控制区，默认吃掉除封面之外的全部宽度 |
-| 边缘渐隐 | 歌词区左右两端用 `LinearGradientBrush`（`RelativeToBoundingBox`）做线性透明过渡，默认 14 px，0 关闭。按钮展开时歌词区变窄，渐隐跟着重算，所以**和控件交界处也是渐隐而不是硬切** |
+| 边界渐隐 | 用 `LinearGradientBrush`（`RelativeToBoundingBox`）做线性透明过渡，默认 14 px，0 关闭。**只渐隐真正被裁掉的那一侧**：静止时只有右边界渐隐，滚动过程中左右边界都渐隐，滚到最后只剩左边界渐隐，短句完全不渐隐（不会把字割掉）。判定依据是动画中的 `TextStack.Margin.Left` 与 `LyricHost.ActualWidth`，每 tick 重算一次；律动条不做渐隐 |
 | 悬停出按钮 | 鼠标进来，右侧控制区从 0 到 96 DIP 用 150 ms 缓动展开（`MaxWidth` + `Opacity` 动画），歌词区同步让位。**只有右侧被压缩，左端始终贴住封面不动**——所以悬停时文字不会整体平移，只是可用宽度变小。鼠标离开自动收起，窗口尺寸始终不变 |
 | 默认位置 | 靠托盘一侧（`EmbAlign=2`）。Win11 的应用图标在 XAML 合成层里向两侧生长，`ReBarWindow32` 的矩形并不等于图标真实右边界，贴图标一侧随时会被新开的窗口顶到，所以默认贴托盘。可用宽度不够时用 `IconRightEdge` 摸出图标实际右边界把条往右推：优先走 UI Automation（任务栏应用按钮的 `ClassName` 是 `Taskbar.TaskListButtonAutomationPeer`，矩形精确）；UIA 摸不到时按 `ReBarWindow32` 右缘 + 190 DIP 固定余量兜底（实测 Win11 的溢出量就是这么宽），**不再抓像素**——透明任务栏上底色是模糊壁纸，像素比对分不清图标和背景，量出来的边界能从 1478 跳到 1880 |
 | 宽度不跳 | 图标右边界**只在启动和 explorer 重启时量一次**，之后整个会话固定。反复量会让条一会长一会短：窗口就贴在图标边上，扫描区间里混着自己的像素，量宽了盖住图标、量窄了又能看见，来回抖。另外位置/尺寸变化小于 64 px 时直接忽略——`TrayNotifyWnd` 自己的矩形本来就在两套值之间跳 |
