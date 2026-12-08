@@ -136,6 +136,15 @@ internal static class Native
     internal static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
 
     [DllImport("user32.dll")]
+    internal static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetDesktopWindow();
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetShellWindow();
+
+    [DllImport("user32.dll")]
     internal static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -156,6 +165,33 @@ internal static class Native
 
     [DllImport("user32.dll")]
     internal static extern bool DestroyWindow(IntPtr hWnd);
+
+    internal delegate bool EnumWindowProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    internal static extern bool EnumChildWindows(IntPtr parent, EnumWindowProc proc, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int max);
+
+    [DllImport("user32.dll")]
+    internal static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
+
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
+    private const uint SMTO_BLOCK = 0x0001;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+    /// <summary>对方窗口还活着吗（900 ms 内能回一条空消息就算活着）。</summary>
+    internal static bool PingWindow(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return false;
+
+        var ok = SendMessageTimeout(hWnd, 0, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG | SMTO_BLOCK, 900, out _);
+        return ok != IntPtr.Zero;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int max);
@@ -376,6 +412,42 @@ internal static class Native
     internal static bool IsFullscreenApp()
     {
         return UserNotificationState() is QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE;
+    }
+
+    /// <summary>
+    /// 前台窗口是不是一块盖满整屏的东西。
+    /// SHQueryUserNotificationState 只认独显全屏（3）和演示（4），无边框全屏的游戏、
+    /// 全屏播放器它不一定报，所以这里直接比矩形：前台窗口的窗口矩形和它所在显示器的
+    /// 完整矩形对齐（容忍 2px）就算全屏。
+    /// </summary>
+    internal static bool IsForegroundFullscreen()
+    {
+        try
+        {
+            var fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            if (fg == GetDesktopWindow() || fg == GetShellWindow()) return false;
+
+            if (!GetWindowRect(fg, out var wr)) return false;
+            if (wr.Right - wr.Left <= 0 || wr.Bottom - wr.Top <= 0) return false;
+
+            var mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+            if (mon == IntPtr.Zero) return false;
+
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(mon, ref mi)) return false;
+
+            var m = mi.rcMonitor;
+            const int tol = 2;
+            return Math.Abs(wr.Left - m.Left) <= tol
+                   && Math.Abs(wr.Top - m.Top) <= tol
+                   && Math.Abs(wr.Right - m.Right) <= tol
+                   && Math.Abs(wr.Bottom - m.Bottom) <= tol;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>

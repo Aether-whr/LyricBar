@@ -15,10 +15,14 @@
     <Product>LyricBar</Product>
     <AssemblyTitle>任务栏歌词条</AssemblyTitle>
     <Description>在 Windows 任务栏里显示当前播放的歌词</Description>
-    <Version>1.2.0</Version>
+    <Version>1.2.16</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
 
 </Project>

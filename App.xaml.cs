@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
@@ -11,11 +12,15 @@ public partial class App : Application
     private const int WM_TRAY = (int)Native.WM_APP + 1;
     private const uint TrayId = 1;
 
+    /// <summary>单实例握手用的顶层隐藏窗口。歌词条挂进任务栏后是 explorer 的子窗口，FindWindow 找不到它。</summary>
+    private const string HostTitle = "LyricBar Host";
+
     private Mutex? _mutex;
 
     private FloatingBar? _floating;
     private EmbeddedBar? _embedded;
     private ControlCenter? _center;
+    private HwndSource? _host;
 
     private DispatcherTimer? _timer;
     private HwndSource? _traySource;
@@ -31,30 +36,40 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        _mutex = new Mutex(true, "LyricBar.SingleInstance", out var isNew);
+        // 互斥量名字可以被环境变量覆盖，纯粹为了排查时能并行跑一份干净的实例
+        var instance = Environment.GetEnvironmentVariable("LYRICBAR_INSTANCE");
+        if (string.IsNullOrWhiteSpace(instance)) instance = "LyricBar.SingleInstance";
+
+        _mutex = new Mutex(true, instance, out var isNew);
         if (!isNew)
         {
             // 已经有一份在跑：把命令行意图转达过去，然后自己退出。
-            // 否则「再次运行 --settings」会毫无反应，看着像没生效。
-            var bar = Native.FindWindow(null, "LyricBar Embedded");
-            if (bar == IntPtr.Zero) bar = Native.FindWindow(null, "LyricBar Floating");
-            if (bar != IntPtr.Zero)
+            // 注意必须找一个「顶层」窗口来投递 —— 歌词条挂进任务栏后变成 explorer 的子窗口，
+            // FindWindow 根本找不到它，早先就是因此每次开设置都多出一条歌词条。
+            var host = Native.FindWindow(null, HostTitle);
+            if (host != IntPtr.Zero && Native.PingWindow(host))
             {
-                Native.PostMessage(bar, (int)Native.WM_APP + 3, 1, IntPtr.Zero);
+                Native.PostMessage(host, (int)Native.WM_APP + 3, 1, IntPtr.Zero);
+                Shutdown();
+                return;
             }
 
-            Shutdown();
-            return;
+            // 拿着互斥量的那份不理人（卡死/被强杀残留）：接管，把僵尸进程清掉自己上
+            Log.Write("OnStartup: 已有实例不响应，接管启动");
         }
 
         base.OnStartup(e);
 
         Log.Write($"OnStartup: appdata={Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)}");
 
-        // 上次进程被强杀时窗口可能留在任务栏上，先清掉，否则会出现两条
+        CreateHost();
+
+        // 上一版可能留下好几个进程各自画一条，先把它们收掉
+        KillOtherInstances();
         KillStrays();
 
         Config = Settings.Load();
+        ApplyAutoStart();
         Engine = new LyricEngine(Config);
 
         _ = Engine.InitAsync();
@@ -224,9 +239,31 @@ public partial class App : Application
         }
     }
 
+    /// <summary>收掉残留的同名进程（它们的窗口我们没法跨进程销毁，只能把进程本身停掉）。</summary>
+    private static void KillOtherInstances()
+    {
+        var me = Environment.ProcessId;
+
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("LyricBar"))
+        {
+            if (p.Id == me) continue;
+
+            try
+            {
+                p.Kill();
+                Log.Write($"KillOtherInstances: killed pid={p.Id}");
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"KillOtherInstances: pid={p.Id} 停不掉", ex);
+            }
+        }
+    }
+
     /// <summary>清掉上次运行残留的歌词条窗口（进程被强杀时窗口可能留在任务栏上）。</summary>
     private static void KillStrays()
     {
+        // 1) 正常情况：歌词条是独立顶层窗口
         foreach (var title in new[] { "LyricBar Embedded", "LyricBar Floating" })
         {
             var h = Native.FindWindow(null, title);
@@ -235,15 +272,87 @@ public partial class App : Application
             Log.Write($"KillStrays: destroying stale window '{title}' hwnd={h}");
             Native.DestroyWindow(h);
         }
+
+        // 2) 真子窗口情形：条挂在 Shell_TrayWnd 下面，FindWindow 找不到，得枚举子窗口
+        var tray = Native.FindTray();
+        if (tray == IntPtr.Zero) return;
+
+        var doomed = new List<IntPtr>();
+        Native.EnumChildWindows(tray, (h, _) =>
+        {
+            var sb = new StringBuilder(64);
+            Native.GetWindowText(h, sb, sb.Capacity);
+            var t = sb.ToString();
+            if (t.Contains("LyricBar", StringComparison.Ordinal)) doomed.Add(h);
+            return true;
+        }, IntPtr.Zero);
+
+        foreach (var h in doomed)
+        {
+            Log.Write($"KillStrays: destroying taskbar child hwnd={h}");
+            Native.DestroyWindow(h);
+        }
+    }
+
+    /// <summary>只回收本进程挂在任务栏下的条，别碰别人的。</summary>
+    private static void KillOwnBars()
+    {
+        var tray = Native.FindTray();
+        if (tray == IntPtr.Zero) return;
+
+        var me = Environment.ProcessId;
+        var doomed = new List<IntPtr>();
+
+        Native.EnumChildWindows(tray, (h, _) =>
+        {
+            var sb = new StringBuilder(64);
+            Native.GetWindowText(h, sb, sb.Capacity);
+            if (!sb.ToString().Contains("LyricBar", StringComparison.Ordinal)) return true;
+
+            Native.GetWindowThreadProcessId(h, out var pid);
+            if (pid == me) doomed.Add(h);
+            return true;
+        }, IntPtr.Zero);
+
+        foreach (var h in doomed)
+        {
+            Log.Write($"KillOwnBars: destroying hwnd={h}");
+            Native.DestroyWindow(h);
+        }
+    }
+
+    private void CreateHost()
+    {        var p = new HwndSourceParameters(HostTitle)
+        {
+            Width = 1,
+            Height = 1,
+            WindowStyle = unchecked((int)0x80000000),   // WS_POPUP，不带 WS_VISIBLE → 顶层但看不见
+            ExtendedWindowStyle = Native.WS_EX_TOOLWINDOW,
+        };
+
+        _host = new HwndSource(p);
+        _host.AddHook(HostWndProc);
+    }
+
+    private IntPtr HostWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == (int)Native.WM_APP + 3)
+        {
+            Dispatcher.BeginInvoke(new Action(OpenControlCenter));
+            handled = true;
+        }
+
+        return IntPtr.Zero;
     }
 
     /// <summary>设置页改动后刷新两种模式的呈现。</summary>
     public void RefreshBars()
     {
-        // 背景不透明度决定窗口是不是分层窗口，只能在建窗口时定下来 → 变了就重建
-        if (_embedded is not null && _embedded.BgOpacity != Config.EmbBgOpacity)
+        // 不透明度 / 外观样式决定窗口是不是分层窗口，只能在建窗口时定下来 → 变了就重建
+        var wantLayered = Config.EmbBgOpacity < 100 || Config.EmbStyle == 1;
+        if (_embedded is not null && _embedded.LayeredMode != wantLayered)
         {
-            Log.Write($"RefreshBars: bg opacity {_embedded.BgOpacity} -> {Config.EmbBgOpacity}, rebuilding");
+            Log.Write($"RefreshBars: layered {_embedded.LayeredMode} -> {wantLayered}, rebuilding");
             ApplyMode();
             return;
         }
@@ -265,15 +374,46 @@ public partial class App : Application
         }
     }
 
+    // ---------------------------------------------------------------- 开机自启
+
+    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "LyricBar";
+
+    /// <summary>把「开机自启」这个设置同步到 HKCU 的 Run 项。</summary>
+    public void ApplyAutoStart()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+            if (key is null) return;
+
+            var exe = Environment.ProcessPath;
+            if (Config.AutoStart && !string.IsNullOrEmpty(exe))
+            {
+                key.SetValue(RunValueName, "\"" + exe + "\"", Microsoft.Win32.RegistryValueKind.String);
+            }
+            else if (key.GetValue(RunValueName) is not null)
+            {
+                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("ApplyAutoStart failed", ex);
+        }
+    }
+
     // ---------------------------------------------------------------- 主界面
 
     /// <summary>
-    /// 设置窗口存在期间冻结歌词条的布局与配色。
+    /// 设置窗口真的在屏幕上（可见且没最小化）时，冻结歌词条的重排与配色。
     /// 托盘窗口的矩形在开关任何窗口时都会跳几十像素（实测 trayLeft 2032↔2080），
-    /// 跟着它重排就会看到条「跳一下 / 颜色变一下」。设置窗口开着时这点偏差无关紧要，
-    /// 关掉之后再恢复跟随。
+    /// 跟着它重排就会看到条「跳一下 / 颜色变一下」。
+    /// 注意这里必须读窗口的实时状态：设置窗口的 ✕ 只是 Hide()，不会触发 Closed，
+    /// 用一个存下来的布尔值会永远停在 true —— 那样「全屏让位」也一起失效了。
     /// </summary>
-    public bool BarLayoutFrozen { get; private set; }
+    public bool BarLayoutFrozen =>
+        _center is { IsVisible: true } && _center.WindowState != WindowState.Minimized;
 
     public void OpenControlCenter()
     {
@@ -283,21 +423,15 @@ public partial class App : Application
             _center.Closed += (_, _) =>
             {
                 _center = null;
-                BarLayoutFrozen = false;
                 ScheduleBarRepaint();
             };
 
             // 设置窗口一激活/失去激活，任务栏那片会重新合成一次，覆盖模式的条
             // 容易在那一帧露出底色（看着像闪一下）。这里跟着补一次重画。
-            _center.Activated += (_, _) =>
-            {
-                BarLayoutFrozen = true;
-                ScheduleBarRepaint();
-            };
+            _center.Activated += (_, _) => ScheduleBarRepaint();
             _center.Deactivated += (_, _) => ScheduleBarRepaint();
         }
 
-        BarLayoutFrozen = true;
         _center.Show();
 
         if (_center.WindowState == WindowState.Minimized) _center.WindowState = WindowState.Normal;
@@ -491,6 +625,11 @@ public partial class App : Application
         }
 
         TearDownBars();
+
+        // 退出时再扫一遍：只回收「本进程」挂在任务栏下的子窗口。
+        // 不能用 KillStrays —— 第二个进程被单实例拦下时也会走到这里，
+        // 那会把正在跑的那份的条一起干掉（表现为「开个设置条就没了」）。
+        KillOwnBars();
 
         try
         {

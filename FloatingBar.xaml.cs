@@ -84,7 +84,9 @@ public partial class FloatingBar : Window
     public void ApplySettings()
     {
         var op = Math.Clamp(_settings.FloatOpacity, 0.15, 1.0);
-        Shell.Background = new SolidColorBrush(Color.FromArgb((byte)(op * 255), 0x11, 0x16, 0x1D));
+        var panel = _settings.BgMode == 1 ? ParseHex(_settings.BgColor, Color.FromRgb(0x11, 0x16, 0x1D))
+                                          : Color.FromRgb(0x11, 0x16, 0x1D);
+        Shell.Background = new SolidColorBrush(Color.FromArgb((byte)(op * 255), panel.R, panel.G, panel.B));
 
         CoverBox.Visibility = _settings.FloatShowCover ? Visibility.Visible : Visibility.Collapsed;
         TitleBox.Margin = _settings.FloatShowCover ? new Thickness(10, 0, 0, 0) : new Thickness(0);
@@ -353,4 +355,16 @@ public partial class FloatingBar : Window
     private void OnSwitchMode(object sender, RoutedEventArgs e) => App.Current?.SetMode(DisplayMode.Embedded);
 
     private void OnExit(object sender, RoutedEventArgs e) => App.Current?.Shutdown();
+
+    private static Color ParseHex(string? hex, Color fallback)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(hex)) return (Color)ColorConverter.ConvertFromString(hex);
+        }
+        catch
+        {
+        }
+        return fallback;
+    }
 }

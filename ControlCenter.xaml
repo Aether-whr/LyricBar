@@ -254,6 +254,19 @@
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="LineHeight" Value="18"/>
         </Style>
+
+        <Style x:Key="HexBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#1A000000"/>
+            <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+            <Setter Property="BorderBrush" Value="#28FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="CaretBrush" Value="{StaticResource Fg}"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="SelectionBrush" Value="#664CC2FF"/>
+        </Style>
     </Window.Resources>
 
     <Border BorderBrush="#18FFFFFF" BorderThickness="1">
@@ -440,6 +453,20 @@
                                 </StackPanel>
                             </Border>
 
+                            <TextBlock Text="启动" Style="{StaticResource Section}"/>
+                            <Border CornerRadius="10" Background="{StaticResource Card}" Padding="16,14">
+                                <Grid>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="开机自动启动" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock Text="登录 Windows 后自动把歌词条挂上去，不用每次手动开"
+                                                   Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkAutoStart" Style="{StaticResource Switch}"
+                                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              Checked="OnAutoStart" Unchecked="OnAutoStart"/>
+                                </Grid>
+                            </Border>
+
                             <TextBlock Text="当前播放" Style="{StaticResource Section}"/>
                             <Border CornerRadius="10" Background="{StaticResource Card}" Padding="16,14">
                                 <Grid>
@@ -506,6 +533,23 @@
                                             SmallChange="10" LargeChange="40" ValueChanged="OnEmbLyricWidthChanged"/>
                                     <TextBlock Text="0 = 占满容器里剩下的空间；拉到多少，歌词区就固定多少，多出来的留白"
                                                Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="显示层级" Style="{StaticResource Section}"/>
+                            <Border CornerRadius="10" Background="{StaticResource Card}" Padding="16,14">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="全屏应用时" Style="{StaticResource RowLabel}"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <RadioButton x:Name="ZMode0" Style="{StaticResource Seg}" GroupName="z"
+                                                         Content="让位" Tag="0" Checked="OnZMode"/>
+                                            <RadioButton x:Name="ZMode1" Style="{StaticResource Seg}" GroupName="z"
+                                                         Content="始终置顶" Tag="1" Checked="OnZMode" Margin="6,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="让位：看全屏视频、玩游戏时歌词条自动藏起来，不挡画面。始终置顶：一直浮在最上面，游戏里也想瞄一眼歌词时选它"
+                                               Style="{StaticResource Hint}" Margin="0,10,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
@@ -617,6 +661,229 @@
                                             SmallChange="5" LargeChange="20" ValueChanged="OnEmbBgOpacityChanged"/>
                                     <TextBlock Text="拉到 0 就完全透出任务栏和壁纸，只留文字与图标（文字会自带一层阴影保证可读）"
                                                Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+
+                                    <Border Height="1" Background="{StaticResource Line}" Margin="0,14,0,2"/>
+
+                                    <Grid Margin="0,12,0,0">
+                                        <TextBlock Text="背景色" Style="{StaticResource RowLabel}"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <RadioButton x:Name="BgFollow" Style="{StaticResource Seg}" GroupName="bgm"
+                                                         Content="跟随任务栏" Tag="0" Checked="OnBgMode"/>
+                                            <RadioButton x:Name="BgCustom" Style="{StaticResource Seg}" GroupName="bgm"
+                                                         Content="自定义" Tag="1" Checked="OnBgMode" Margin="6,0"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel x:Name="BgCustomRow" Orientation="Horizontal" Margin="0,12,0,0"
+                                                VerticalAlignment="Center">
+                                        <Border x:Name="BgSwatch" Width="30" Height="30" CornerRadius="8"
+                                                Background="#101820" BorderBrush="#38FFFFFF" BorderThickness="1"/>
+                                        <TextBox x:Name="TxtBgColor" Style="{StaticResource HexBox}" Width="104"
+                                                 Text="#101820" Margin="10,0,0,0" TextChanged="OnBgColorText"/>
+                                        <Border Width="24" Height="24" CornerRadius="6" Background="#101820"
+                                                BorderBrush="#30FFFFFF" BorderThickness="1" Margin="14,0,0,0"
+                                                Tag="#101820" Cursor="Hand" MouseLeftButtonDown="OnPickBgColor"/>
+                                        <Border Width="24" Height="24" CornerRadius="6" Background="#1C1C1C"
+                                                BorderBrush="#30FFFFFF" BorderThickness="1" Margin="8,0,0,0"
+                                                Tag="#1C1C1C" Cursor="Hand" MouseLeftButtonDown="OnPickBgColor"/>
+                                        <Border Width="24" Height="24" CornerRadius="6" Background="#2A1F18"
+                                                BorderBrush="#30FFFFFF" BorderThickness="1" Margin="8,0,0,0"
+                                                Tag="#2A1F18" Cursor="Hand" MouseLeftButtonDown="OnPickBgColor"/>
+                                        <Border Width="24" Height="24" CornerRadius="6" Background="#16201A"
+                                                BorderBrush="#30FFFFFF" BorderThickness="1" Margin="8,0,0,0"
+                                                Tag="#16201A" Cursor="Hand" MouseLeftButtonDown="OnPickBgColor"/>
+                                        <Button x:Name="BtnPalette" Content="色盘…" Style="{StaticResource Ghost}"
+                                                Margin="14,0,0,0" Padding="10,3" FontSize="12"
+                                                Click="OnOpenPalette"/>
+                                    </StackPanel>
+
+                                    <Popup x:Name="PalettePopup" PlacementTarget="{Binding ElementName=BgCustomRow}"
+                                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
+                                           PopupAnimation="Fade" HorizontalOffset="0" VerticalOffset="6">
+                                        <Border Background="#1B1B20" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                                CornerRadius="10" Padding="12">
+                                            <Border.Effect>
+                                                <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.5"
+                                                                  Color="#000000"/>
+                                            </Border.Effect>
+                                            <StackPanel Width="232">
+                                                <Grid x:Name="SvSquare" Width="232" Height="140" Background="#FF0000"
+                                                      Cursor="Cross" ClipToBounds="True"
+                                                      MouseLeftButtonDown="OnSvDown" MouseMove="OnSvMove"
+                                                      MouseLeftButtonUp="OnSvUp">
+                                                    <Rectangle IsHitTestVisible="False">
+                                                        <Rectangle.Fill>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                <GradientStop Color="#FFFFFFFF" Offset="0"/>
+                                                                <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                                            </LinearGradientBrush>
+                                                        </Rectangle.Fill>
+                                                    </Rectangle>
+                                                    <Rectangle IsHitTestVisible="False">
+                                                        <Rectangle.Fill>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                <GradientStop Color="#00000000" Offset="0"/>
+                                                                <GradientStop Color="#FF000000" Offset="1"/>
+                                                            </LinearGradientBrush>
+                                                        </Rectangle.Fill>
+                                                    </Rectangle>
+                                                    <Ellipse x:Name="SvCursor" Width="13" Height="13"
+                                                             Stroke="#FFFFFFFF" StrokeThickness="2"
+                                                             HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                             IsHitTestVisible="False"/>
+                                                </Grid>
+
+                                                <Border x:Name="HueBar" Height="14" CornerRadius="7" Margin="0,12,0,0"
+                                                        Cursor="Hand" ClipToBounds="True"
+                                                        MouseLeftButtonDown="OnHueDown" MouseMove="OnHueMove"
+                                                        MouseLeftButtonUp="OnHueUp">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                            <GradientStop Color="#FFFF0000" Offset="0"/>
+                                                            <GradientStop Color="#FFFFFF00" Offset="0.167"/>
+                                                            <GradientStop Color="#FF00FF00" Offset="0.333"/>
+                                                            <GradientStop Color="#FF00FFFF" Offset="0.5"/>
+                                                            <GradientStop Color="#FF0000FF" Offset="0.667"/>
+                                                            <GradientStop Color="#FFFF00FF" Offset="0.833"/>
+                                                            <GradientStop Color="#FFFF0000" Offset="1"/>
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+
+                                                <Grid Margin="0,10,0,0">
+                                                    <Border x:Name="PickPreview" Width="28" Height="28" CornerRadius="8"
+                                                            HorizontalAlignment="Left" BorderBrush="#38FFFFFF"
+                                                            BorderThickness="1"/>
+                                                    <TextBlock x:Name="PickHex" Text="#101820"
+                                                               Style="{StaticResource ValueLabel}"
+                                                               VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+                                    <TextBlock Text="填 #RRGGBB，或点右边色块。纯文字模式下这是那层薄底的色，卡片模式下是卡片本色"
+                                               Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="音频律动" Style="{StaticResource Section}"/>
+                            <Border CornerRadius="10" Background="{StaticResource Card}" Padding="16,14">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="显示律动条" Style="{StaticResource RowLabel}"/>
+                                        <CheckBox x:Name="ChkViz" Style="{StaticResource Switch}"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  Checked="OnVizToggle" Unchecked="OnVizToggle"/>
+                                    </Grid>
+                                    <TextBlock Text="抓系统输出做实时频谱，不录音、不落盘、不联网；关掉就完全停止采集"
+                                               Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                                    <StackPanel x:Name="VizRows" Margin="0,14,0,0">
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,4"/>
+
+                                        <Grid Margin="0,12,0,0">
+                                            <TextBlock Text="固定方式" Style="{StaticResource RowLabel}"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <RadioButton x:Name="VizBase0" Style="{StaticResource Seg}" GroupName="vb"
+                                                             Content="底部固定" Tag="0" Checked="OnVizBase"/>
+                                                <RadioButton x:Name="VizBase1" Style="{StaticResource Seg}" GroupName="vb"
+                                                             Content="中间固定" Tag="1" Checked="OnVizBase" Margin="6,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="底部固定：所有条贴底、向上长。中间固定：以中线为轴，上下对称地一起长"
+                                                   Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,14,0,2"/>
+
+                                        <Grid Margin="0,12,0,0">
+                                            <TextBlock Text="根数" Style="{StaticResource RowLabel}"/>
+                                            <TextBlock x:Name="TxtVizBars" Text="24 根" Style="{StaticResource ValueLabel}"
+                                                       Margin="0,0,0,26"/>
+                                        </Grid>
+                                        <Slider x:Name="SldVizBars" Style="{StaticResource Sld}" Minimum="4" Maximum="64"
+                                                SmallChange="1" LargeChange="4" ValueChanged="OnVizBarsChanged"/>
+
+                                        <Grid Margin="0,16,0,0">
+                                            <TextBlock Text="单根粗细" Style="{StaticResource RowLabel}"/>
+                                            <TextBlock x:Name="TxtVizBarWidth" Text="2 px" Style="{StaticResource ValueLabel}"
+                                                       Margin="0,0,0,26"/>
+                                        </Grid>
+                                        <Slider x:Name="SldVizBarWidth" Style="{StaticResource Sld}" Minimum="1" Maximum="8"
+                                                SmallChange="0.5" LargeChange="1" ValueChanged="OnVizBarWidthChanged"/>
+                                        <TextBlock x:Name="TxtVizFit" Text="不重叠上限：—" Style="{StaticResource Hint}"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                                        <Grid Margin="0,16,0,0">
+                                            <TextBlock Text="宽度占比" Style="{StaticResource RowLabel}"/>
+                                            <TextBlock x:Name="TxtVizWidth" Text="50%" Style="{StaticResource ValueLabel}"
+                                                       Margin="0,0,0,26"/>
+                                        </Grid>
+                                        <Slider x:Name="SldVizWidth" Style="{StaticResource Sld}" Minimum="10" Maximum="70"
+                                                SmallChange="5" LargeChange="10" ValueChanged="OnVizWidthChanged"/>
+                                        <TextBlock Text="律动条占「歌词 + 律动」这块宽度的比例，默认一半，最高 70%。鼠标靠近时按钮展开，律动条被挤着左移、歌词先让位"
+                                                   Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                                        <Grid Margin="0,16,0,0">
+                                            <TextBlock Text="响应灵敏度" Style="{StaticResource RowLabel}"/>
+                                            <TextBlock x:Name="TxtVizSens" Text="1.0×" Style="{StaticResource ValueLabel}"
+                                                       Margin="0,0,0,26"/>
+                                        </Grid>
+                                        <Slider x:Name="SldVizSens" Style="{StaticResource Sld}" Minimum="0.2" Maximum="3"
+                                                SmallChange="0.1" LargeChange="0.4" ValueChanged="OnVizSensChanged"/>
+
+                                        <Grid Margin="0,16,0,0">
+                                            <TextBlock Text="频谱下限" Style="{StaticResource RowLabel}"/>
+                                            <TextBlock x:Name="TxtVizLow" Text="80 Hz" Style="{StaticResource ValueLabel}"
+                                                       Margin="0,0,0,26"/>
+                                        </Grid>
+                                        <Slider x:Name="SldVizLow" Style="{StaticResource Sld}" Minimum="40" Maximum="2000"
+                                                SmallChange="10" LargeChange="100" ValueChanged="OnVizLowChanged"/>
+
+                                        <Grid Margin="0,16,0,0">
+                                            <TextBlock Text="频谱上限" Style="{StaticResource RowLabel}"/>
+                                            <TextBlock x:Name="TxtVizHigh" Text="12.0 kHz" Style="{StaticResource ValueLabel}"
+                                                       Margin="0,0,0,26"/>
+                                        </Grid>
+                                        <Slider x:Name="SldVizHigh" Style="{StaticResource Sld}" Minimum="1000" Maximum="16000"
+                                                SmallChange="250" LargeChange="1000" ValueChanged="OnVizHighChanged"/>
+                                        <TextBlock Text="两端之外的能量丢掉：下限抬高就不跟贝斯鼓点，上限压低就不跟镲片"
+                                                   Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,14,0,2"/>
+
+                                        <Grid Margin="0,12,0,0">
+                                            <TextBlock Text="颜色" Style="{StaticResource RowLabel}"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <RadioButton x:Name="VizColorFollow" Style="{StaticResource Seg}" GroupName="vcm"
+                                                             Content="跟随强调色" Tag="0" Checked="OnVizColorMode"/>
+                                                <RadioButton x:Name="VizColorCustom" Style="{StaticResource Seg}" GroupName="vcm"
+                                                             Content="自定义" Tag="1" Checked="OnVizColorMode" Margin="6,0"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel x:Name="VizColorRow" Orientation="Horizontal" Margin="0,12,0,0"
+                                                    VerticalAlignment="Center">
+                                            <Border x:Name="VizSwatch" Width="30" Height="30" CornerRadius="8"
+                                                    Background="#4CC2FF" BorderBrush="#38FFFFFF" BorderThickness="1"/>
+                                            <TextBox x:Name="TxtVizColor" Style="{StaticResource HexBox}" Width="104"
+                                                     Text="#4CC2FF" Margin="10,0,0,0" TextChanged="OnVizColorText"/>
+                                            <Border Width="24" Height="24" CornerRadius="6" Background="#4CC2FF"
+                                                    BorderBrush="#30FFFFFF" BorderThickness="1" Margin="14,0,0,0"
+                                                    Tag="#4CC2FF" Cursor="Hand" MouseLeftButtonDown="OnPickVizColor"/>
+                                            <Border Width="24" Height="24" CornerRadius="6" Background="#FFFFFF"
+                                                    BorderBrush="#30FFFFFF" BorderThickness="1" Margin="8,0,0,0"
+                                                    Tag="#FFFFFF" Cursor="Hand" MouseLeftButtonDown="OnPickVizColor"/>
+                                            <Border Width="24" Height="24" CornerRadius="6" Background="#FF6BD6"
+                                                    BorderBrush="#30FFFFFF" BorderThickness="1" Margin="8,0,0,0"
+                                                    Tag="#FF6BD6" Cursor="Hand" MouseLeftButtonDown="OnPickVizColor"/>
+                                            <Border Width="24" Height="24" CornerRadius="6" Background="#C08CFF"
+                                                    BorderBrush="#30FFFFFF" BorderThickness="1" Margin="8,0,0,0"
+                                                    Tag="#C08CFF" Cursor="Hand" MouseLeftButtonDown="OnPickVizColor"/>
+                                            <Button x:Name="BtnVizPalette" Content="色盘…" Style="{StaticResource Ghost}"
+                                                    Margin="14,0,0,0" Padding="10,3" FontSize="12"
+                                                    Click="OnOpenVizPalette"/>
+                                        </StackPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -629,6 +896,25 @@
                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
                                                   Checked="OnEmbToggle" Unchecked="OnEmbToggle"/>
                                     </Grid>
+                                    <Grid Margin="0,16,0,0">
+                                        <TextBlock Text="封面尺寸" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock x:Name="TxtCoverSize" Text="20 px" Style="{StaticResource ValueLabel}"
+                                                   Margin="0,0,0,26"/>
+                                    </Grid>
+                                    <Slider x:Name="SldCoverSize" Style="{StaticResource Sld}" Minimum="12" Maximum="40"
+                                            SmallChange="1" LargeChange="4" ValueChanged="OnCoverSizeChanged"/>
+                                    <TextBlock Text="上限受组件高度约束，拉到最大也不会顶破条"
+                                               Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                                    <Grid Margin="0,16,0,0">
+                                        <TextBlock Text="封面圆角" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock x:Name="TxtCoverRadius" Text="28%" Style="{StaticResource ValueLabel}"
+                                                   Margin="0,0,0,26"/>
+                                    </Grid>
+                                    <Slider x:Name="SldCoverRadius" Style="{StaticResource Sld}" Minimum="0" Maximum="50"
+                                            SmallChange="2" LargeChange="10" ValueChanged="OnCoverRadiusChanged"/>
+                                    <TextBlock Text="0% 是方角，50% 是正圆"
+                                               Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                     <Grid Margin="0,14,0,0">
                                         <TextBlock Text="显示歌名" Style="{StaticResource RowLabel}"/>
                                         <CheckBox x:Name="ChkEmbTrack" Style="{StaticResource Switch}"

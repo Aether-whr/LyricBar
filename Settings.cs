@@ -110,6 +110,75 @@ public sealed class Settings : INotifyPropertyChanged
     private int _embBgOpacity = 100;
     public int EmbBgOpacity { get => _embBgOpacity; set => Set(ref _embBgOpacity, value); }
 
+    /// <summary>
+    /// 显示层级：0 = 让位（检测到全屏应用/全屏视频时自动藏起来），1 = 始终置顶。
+    /// 覆盖窗口必须保持 topmost 才盖得住任务栏，所以「让位」是靠隐藏实现的。
+    /// </summary>
+    private int _zMode = 0;
+    public int ZMode { get => _zMode; set => Set(ref _zMode, value); }
+
+    /// <summary>开机自动启动（写 HKCU\...\Run）。</summary>
+    private bool _autoStart = false;
+    public bool AutoStart { get => _autoStart; set => Set(ref _autoStart, value); }
+
+    /// <summary>背景色来源：0 跟随任务栏，1 用下面的自定义色。</summary>
+    private int _bgMode = 0;
+    public int BgMode { get => _bgMode; set => Set(ref _bgMode, value); }
+
+    /// <summary>自定义背景色，#RRGGBB。</summary>
+    private string _bgColor = "#101820";
+    public string BgColor { get => _bgColor; set => Set(ref _bgColor, value); }
+
+    /// <summary>封面边长（DIP），上限受组件高度约束。</summary>
+    private int _coverSize = 20;
+    public int CoverSize { get => _coverSize; set => Set(ref _coverSize, value); }
+
+    /// <summary>封面圆角（占边长的百分比，0 = 方角，50 = 圆形）。</summary>
+    private int _coverRadius = 28;
+    public int CoverRadius { get => _coverRadius; set => Set(ref _coverRadius, value); }
+
+    // ------------------------------------------------------------ 音频律动条
+
+    /// <summary>是否显示音频律动条（关掉就不采集音频）。</summary>
+    private bool _vizEnabled = false;
+    public bool VizEnabled { get => _vizEnabled; set => Set(ref _vizEnabled, value); }
+
+    /// <summary>0 底部固定向上长，1 中线固定上下对称。</summary>
+    private int _vizBase = 0;
+    public int VizBase { get => _vizBase; set => Set(ref _vizBase, value); }
+
+    /// <summary>条的根数。</summary>
+    private int _vizBars = 24;
+    public int VizBars { get => _vizBars; set => Set(ref _vizBars, value); }
+
+    /// <summary>单根条的宽度（DIP），实际值会被「不重叠」上限压住。</summary>
+    private int _vizBarWidth = 2;
+    public int VizBarWidth { get => _vizBarWidth; set => Set(ref _vizBarWidth, value); }
+
+    /// <summary>律动条占「歌词+律动」这块宽度的百分比（10–70）。</summary>
+    private int _vizWidthPercent = 50;
+    public int VizWidthPercent { get => _vizWidthPercent; set => Set(ref _vizWidthPercent, value); }
+
+    /// <summary>响应灵敏度倍率（0.5–3.0）。</summary>
+    private double _vizSensitivity = 1.0;
+    public double VizSensitivity { get => _vizSensitivity; set => Set(ref _vizSensitivity, value); }
+
+    /// <summary>响应频谱下限（Hz）。</summary>
+    private int _vizLowHz = 80;
+    public int VizLowHz { get => _vizLowHz; set => Set(ref _vizLowHz, value); }
+
+    /// <summary>响应频谱上限（Hz）。</summary>
+    private int _vizHighHz = 12000;
+    public int VizHighHz { get => _vizHighHz; set => Set(ref _vizHighHz, value); }
+
+    /// <summary>律动条颜色来源：0 跟随强调色，1 用下面的自定义色。</summary>
+    private int _vizColorMode = 0;
+    public int VizColorMode { get => _vizColorMode; set => Set(ref _vizColorMode, value); }
+
+    /// <summary>律动条自定义色，#RRGGBB。</summary>
+    private string _vizColor = "#4CC2FF";
+    public string VizColor { get => _vizColor; set => Set(ref _vizColor, value); }
+
     // ------------------------------------------------------------ 贴边浮窗
 
     /// <summary>0 贴左，1 贴右。</summary>

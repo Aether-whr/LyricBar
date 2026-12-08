@@ -1,10 +1,12 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Windows.Storage.Streams;
 
@@ -39,6 +41,11 @@ public partial class EmbeddedBar : Window
     private int _lastWidth;
     private int _lastX = -1;
     private int _lastH;
+    private int _pendX = -1;         // 待确认的新 x
+    private int _pendCount;          // 该 x 连续出现的次数
+    private IntPtr _layHwnd;         // 上次排布用的任务栏句柄
+    private int _layTrayLeft = -1;   // 上次排布时的托盘左缘
+    private int _layIconsRight = -1; // 上次排布时的图标右缘
     private int _iconRight;          // 图标实际右边界（客户区 x），用作条的左限
     private int _iconPending;        // 待确认的新边界
     private int _iconStable;         // 该值连续出现的次数
@@ -48,7 +55,8 @@ public partial class EmbeddedBar : Window
     private int _repaintTicks;
 
     private Color _bg = Color.FromRgb(0x1B, 0x1B, 0x1B);
-    private (int Bg, int Style, int Opacity, string? Accent, double Blend, bool Dark)? _lastStyleKey;
+    private readonly bool _layered;
+    private (int Bg, int Style, int Opacity, string? Accent, double Blend, bool Dark, int BgMode, string? BgColor)? _lastStyleKey;
     private (string? Text, double View, double Overflow) _scrollSig;
     private ThicknessAnimationUsingKeyFrames? _scrollAnim;
     private DispatcherTimer? _scrollTimer;
@@ -61,15 +69,20 @@ public partial class EmbeddedBar : Window
         InitializeComponent();
 
         // 半透明背景需要分层窗口（per-pixel alpha），只能在创建窗口句柄之前定下来。
-        // 改不透明度时 App 会重建这个窗口，所以这里读一次就够。
+        // 改不透明度 / 改外观样式时 App 会重建这个窗口，所以这里读一次就够。
         // 卡片样式必须是分层窗口：只有分层窗口才能画圆角，否则窗口底色是个方块。
-        AllowsTransparency = _settings.EmbBgOpacity < 100 || _settings.EmbStyle == 1;
+        _layered = _settings.EmbBgOpacity < 100 || _settings.EmbStyle == 1;
+        AllowsTransparency = _layered;
 
         Loaded += OnLoaded;
     }
 
-    /// <summary>当前实例是按哪个不透明度建的，用来判断改设置后要不要重建窗口。</summary>
-    public int BgOpacity => _settings.EmbBgOpacity;
+    /// <summary>
+    /// 这个实例是不是按「分层窗口」建的。分层与否只能在建窗口时定死，
+    /// 所以设置里改不透明度或改外观样式后要拿它判断是否需要重建窗口。
+    /// 注意不能直接读 _settings —— 那是同一个对象，改完再比一定是相等的。
+    /// </summary>
+    public bool LayeredMode => _layered;
 
     public bool IsEmbedded => _state != EmbedState.None;
 
@@ -89,6 +102,15 @@ public partial class EmbeddedBar : Window
 
         _hwnd = IntPtr.Zero;
         _state = EmbedState.None;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _vizTimer?.Stop();
+        _vizTimer = null;
+        _viz?.Dispose();
+        _viz = null;
+        base.OnClosed(e);
     }
 
     // ---------------------------------------------------------------- 挂载
@@ -147,15 +169,10 @@ public partial class EmbeddedBar : Window
         var (px, py, pw, ph) = Taskbar.Place(lay, _settings, WidthDip);
         Log.Write($"TryAttach: tray={lay.Hwnd} client={lay.ClientWidth}x{lay.ClientHeight} icons={lay.IconsRight} trayLeft={lay.TrayLeft} scale={lay.Scale:0.##} place={px},{py} {pw}x{ph}");
 
-        if (TryAsChild(lay))
-        {
-            _state = EmbedState.Child;
-            ApplyColors(lay);
-            Place(lay);
-            Log.Write("TryAttach: child ok");
-            return true;
-        }
-
+        // 不再尝试 SetParent 挂进任务栏。
+        // 挂成 explorer 的子窗口后，任务栏那层 XAML 合成图层压在它上面 ——
+        // 条能看见，但鼠标全被合成层吃掉：悬停不出按钮、右键不出菜单，
+        // 而且进程被强杀时子窗口还可能留在任务栏里。改成一律用顶层覆盖窗口。
         _state = EmbedState.Overlay;
         ApplyColors(lay);
 
@@ -163,24 +180,8 @@ public partial class EmbeddedBar : Window
         // 否则量到的是自己的歌词宽度（表现为条被自己吓窄，只剩 300 多像素）。
         if (_iconRight > 0) Place(lay);
 
-        Log.Write("TryAttach: overlay fallback");
+        Log.Write("TryAttach: overlay");
         return true;
-    }
-
-    /// <summary>尝试 SetParent 成任务栏子窗口；失败会还原窗口样式。</summary>
-    private bool TryAsChild(Taskbar.Layout lay)
-    {
-        var style = Native.GetWindowLong(_hwnd, Native.GWL_STYLE);
-        var child = style & ~Native.WS_POPUP | Native.WS_CHILD;
-        Native.SetWindowLong(_hwnd, Native.GWL_STYLE, child);
-
-        var prev = Native.SetParent(_hwnd, lay.Hwnd);
-        var now = Native.GetParent(_hwnd);
-        if (now == lay.Hwnd) return true;
-
-        Native.SetWindowLong(_hwnd, Native.GWL_STYLE, style);
-        if (prev != IntPtr.Zero) Native.SetParent(_hwnd, prev);
-        return false;
     }
 
     /// <summary>条本身的宽度（DIP）。固定模式下就是用户设的值，自适应模式按当前这句歌词算。</summary>
@@ -203,17 +204,30 @@ public partial class EmbeddedBar : Window
 
         var after = _state == EmbedState.Child ? Native.HWND_TOP : Native.HWND_TOPMOST;
 
-        // 任务栏自己的几何量本来就有几十像素的抖动（TrayNotifyWnd 的矩形会在两套值之间跳），
-        // 一抖就重排窗口，肉眼看到的就是「条一会长一会短」。位。尺寸变化小于阈值时直接忽略。
-        // 真正需要改变（。DPI、任务栏换边、窗口宽度改了）时差值都远大于这个阈值。
-        if (_lastWidth > 0 &&
-            Math.Abs(w - _lastWidth) < 64 &&
-            Math.Abs(x - _lastX) < 64 &&
-            Math.Abs(h - _lastH) < 16)
+        // 尺寸变化立刻跟；只是挪位置时要连续两帧算出同一个 x 才动——托盘矩形偶尔会在
+        // 两套值之间来回跳几十像素，单帧抖动跟着挪，肉眼就是「条在原地抖」。
+        // 真实变化（多出定位/麦克风图标、开开始菜单、任务栏换边）会一直保持，两帧内必然确认。
+        var sizeChanged = Math.Abs(w - _lastWidth) >= 4 || Math.Abs(h - _lastH) >= 4;
+        var posChanged = _lastX < 0 || Math.Abs(x - _lastX) >= 6;
+
+        if (!sizeChanged && !posChanged) return;
+
+        if (!sizeChanged)
         {
-            return;
+            if (x == _pendX)
+            {
+                _pendCount++;
+            }
+            else
+            {
+                _pendX = x;
+                _pendCount = 1;
+            }
+
+            if (_pendCount < 2) return;
         }
 
+        _pendCount = 0;
         _lastX = x;
         _lastH = h;
 
@@ -227,7 +241,12 @@ public partial class EmbeddedBar : Window
         {
             _lastWidth = w;
             UpdateTrackWidth();
+            ApplyCoverSize(h);
             Log.Write($"Place: {_state} screen={x},{y} {w}x{h} dip={WidthDip:0.#}");
+        }
+        else
+        {
+            ApplyCoverSize(h);
         }
 
         // 分层窗口（背景不透明。< 100）在尺寸/位置刚变过的那一帧，DWM 有时会留一张空表面。
@@ -305,7 +324,17 @@ public partial class EmbeddedBar : Window
         var cover = _settings.EmbShowCover ? 28 : 0;
         var accent = _settings.EmbStyle == 1 ? 12 : 0;
         const double padding = 19; // 左右内边。
-        return Math.Max(140, text + cover + accent + padding);
+
+        // 律动条也要算进「自动宽度」，否则条会把歌词挤没、右侧还留一块空白
+        var viz = 0.0;
+        if (_settings.VizEnabled)
+        {
+            var pct = Math.Clamp(_settings.VizWidthPercent, 10, 70);
+            var basis = Math.Clamp(text + 40, 120, 320);
+            viz = Math.Max(40, basis * pct / (100.0 - pct)) + 10;   // 反推「歌词占 100-pct」
+        }
+
+        return Math.Max(140, text + cover + accent + padding + viz);
     }
 
     private double MeasureText(System.Windows.Controls.TextBlock tb)
@@ -462,9 +491,20 @@ public partial class EmbeddedBar : Window
 
         _bg = Taskbar.SafeTaskbarColor(lay, dark, fromFrac, toFrac);
 
+        // 自定义背景色优先。选了自定义就完全按用户给的色走，连亮度方向都按它算。
+        var custom = _settings.BgMode == 1;
+        if (custom)
+            _bg = ParseColor(_settings.BgColor, Color.FromRgb(0x10, 0x18, 0x20));
+
+        // 不透明窗口会把整条刷成 _bg。透明任务栏 + 蓝色壁纸时采样值带蓝调，
+        // 整块就成了一条蓝条。这种情况下直接用任务栏中性色，别信采样。
+        // 但用户自己指定了颜色的时候，当然听用户的。
+        if (!AllowsTransparency && !custom)
+            _bg = dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3);
+
         // 每 2.5 秒都会进来一次。底色和样式没变就别重建画刷——重建会让整条重新合成一遍，
         // 正在滚动的歌词就会顿一下。
-        var styleKey = (_bg.A << 24 | _bg.R << 16 | _bg.G << 8 | _bg.B, _settings.EmbStyle, _settings.EmbBgOpacity, _settings.Accent, _settings.EmbBlend, dark);
+        var styleKey = (_bg.A << 24 | _bg.R << 16 | _bg.G << 8 | _bg.B, _settings.EmbStyle, _settings.EmbBgOpacity, _settings.Accent, _settings.EmbBlend, dark, _settings.BgMode, _settings.BgColor);
         if (styleKey == _lastStyleKey) return;
         _lastStyleKey = styleKey;
 
@@ -502,14 +542,17 @@ public partial class EmbeddedBar : Window
 
         // 无卡片模式下文字直接压在任务栏/壁纸上，必须有一层柔化光晕才读得清；
         // 卡片模式本身有底色，再加阴影反而发脏。
+        // 注意：光晕要挂在 LyricHost 上，不能挂在 LyricText 上——歌词溢出滚动时
+        // TextStack 会被 BitmapCache 光栅化，缓存内的 Effect 会被丢掉（歌名不发缓存，所以它还在）。
         var shadow = _settings.EmbStyle == 0 ? MakeShadow(opacity < 60 ? 9 : 6) : null;
-        LyricText.Effect = shadow;
+        LyricHost.Effect = shadow;
+        LyricText.Effect = null;
         TrackText.Effect = shadow;
 
         if (_settings.EmbStyle == 1)
         {
             var accent = ParseColor(_settings.Accent, Color.FromRgb(0x4C, 0xC2, 0xFF));
-            var t = Math.Clamp(_settings.EmbBlend, 0, 1) * 0.22;
+            var t = Math.Clamp(_settings.EmbBlend, 0, 1) * 0.12;
             var card = Blend(_bg, accent, t);
             var cardAlpha = (byte)Math.Max(1, Math.Round(0xE6 * opacity / 100.0));
             Shell.Background = new SolidColorBrush(Color.FromArgb(cardAlpha, card.R, card.G, card.B));
@@ -569,20 +612,23 @@ public partial class EmbeddedBar : Window
         CoverBox.Margin = _settings.EmbShowCover ? new Thickness(0, 0, 8, 0) : new Thickness(0);
         AccentBar.Margin = _settings.EmbStyle == 1 ? new Thickness(0, 0, 9, 0) : new Thickness(0);
 
-        // 歌词区：默认吃掉封面和按钮之间的全部宽度（左端贴着封面不动，右端随按钮展开收窄）。
-        // 只有手动锁了「歌词宽度」才固定那一列，此时整行仍然左对齐。
+        // 歌词列默认 Auto：宽度跟着文字走，剩下的空白由「律动条与按钮之间」的占位列吸收，
+        // 这样律动条紧贴歌词、按钮仍然贴在最右边（Row 必须 Stretch，否则按钮会飘到中间）。
+        // 手动锁了「歌词宽度」时才用固定像素列。
         Row.HorizontalAlignment = HorizontalAlignment.Stretch;
         LyricCol.Width = _settings.EmbLyricWidth > 0
             ? new GridLength(Math.Clamp(_settings.EmbLyricWidth, 40, 1200))
-            : new GridLength(1, GridUnitType.Star);
+            : GridLength.Auto;
 
         TextStack.HorizontalAlignment = HorizontalAlignment.Left;
 
         // 歌名列上限跟着「整体宽度 × 比例」走（默认 2/5），窗口宽度一变就重算
         UpdateTrackWidth();
+        ApplyCoverSize();
 
         ShowControls(_settings.EmbShowControls && IsMouseOver, animate: false);
         UpdateText();
+        ApplyVizSettings();
 
         if (_state != EmbedState.None)
         {
@@ -599,7 +645,6 @@ public partial class EmbeddedBar : Window
     private void ShowControls(bool on, bool animate = true)
     {
         _controlsOpen = on && _settings.EmbShowControls;
-
         var dur = animate ? TimeSpan.FromMilliseconds(150) : TimeSpan.Zero;
         var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
 
@@ -618,11 +663,228 @@ public partial class EmbeddedBar : Window
             ControlsHost.MaxWidth = width;
             ControlsHost.Opacity = opacity;
         }
+
+        // 按钮占位 → 律动条被挤着往左滑、歌词收窄（宽度只在「歌词被压到极限」时才收律动条）
+        if (_settings.VizEnabled) UpdateVizLayout();
+    }
+
+    /// <summary>封面：尺寸可调，但不超过组件高度；圆角按边长的百分比。</summary>
+    private void ApplyCoverSize(double barHeight = 0)
+    {
+        if (barHeight <= 0) barHeight = Height > 0 ? Height : 40;
+
+        var max = Math.Max(12, barHeight - 8);
+        var size = Math.Min(Math.Clamp((double)_settings.CoverSize, 12, 40), max);
+        CoverBox.Width = size;
+        CoverBox.Height = size;
+
+        var radiusPct = Math.Clamp(_settings.CoverRadius, 0, 50);
+        var radius = size * radiusPct / 100.0;
+
+        CoverBox.CornerRadius = new CornerRadius(radius);
+
+        // Border 的 CornerRadius 不会裁剪子元素（图片照样是方的），得显式给圆角矩形裁剪
+        CoverBox.Clip = radius > 0.01
+            ? new RectangleGeometry(new Rect(0, 0, size, size), radius, radius)
+            : null;
+        Cover.Clip = CoverBox.Clip;
+    }
+
+    // ---------------------------------------------------------------- 音频律动条
+
+    private VizEngine? _viz;
+    private readonly List<Rectangle> _vizRects = new();
+    private int _vizBarCount;
+    private Brush _vizBrush = Brushes.White;
+    private DispatcherTimer? _vizTimer;
+
+    /// <summary>律动条整体设置：开关、颜色、根数、粗细、比例。</summary>
+    private void ApplyVizSettings()
+    {
+        if (!_settings.VizEnabled)
+        {
+            _vizTimer?.Stop();
+            _viz?.Stop();
+            VizHost.Visibility = Visibility.Collapsed;
+            VizHost.Width = 0;
+            return;
+        }
+
+        VizHost.Visibility = Visibility.Visible;
+        _viz ??= new VizEngine();
+        _viz.Configure(_settings.VizBars, _settings.VizLowHz, _settings.VizHighHz, _settings.VizSensitivity);
+        if (!_viz.IsRunning) _viz.Start();
+
+        ApplyVizBrush();
+        UpdateVizLayout();
+
+        if (_vizTimer is null)
+        {
+            // 单独的渲染计时器：30 fps，比主循环（64 ms）顺滑
+            _vizTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+            _vizTimer.Tick += (_, _) => RenderViz();
+        }
+
+        _vizTimer.Start();
+    }
+
+    private void ApplyVizBrush()
+    {
+        var color = _settings.VizColorMode == 1
+            ? ParseColor(_settings.VizColor, Color.FromRgb(0x4C, 0xC2, 0xFF))
+            : ParseColor(_settings.Accent, Color.FromRgb(0x4C, 0xC2, 0xFF));
+
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        _vizBrush = brush;
+        foreach (var r in _vizRects) r.Fill = _vizBrush;
+    }
+
+    /// <summary>算宽度、条宽、间距；不重叠优先，歌词先让位。</summary>
+    private void UpdateVizLayout()
+    {
+        // 以窗口宽度为准（Grid 的 ActualWidth 会被内容撑大，不能用来算）
+        var rowW = Math.Max(160, Width - 19);
+
+        var fixedW = 0.0;
+        if (AccentBar.Visibility == Visibility.Visible) fixedW += AccentBar.Width + AccentBar.Margin.Right;
+        if (CoverBox.Visibility == Visibility.Visible) fixedW += CoverBox.Width + CoverBox.Margin.Right;
+        if (TrackHost.Visibility == Visibility.Visible)
+            fixedW += Math.Min(MeasureText(TrackText), TrackHost.MaxWidth) + TrackHost.Margin.Right;
+
+        var controls = _controlsOpen ? 96.0 : 0.0;
+        var band = Math.Max(80, rowW - fixedW);
+
+        if (!_settings.VizEnabled)
+        {
+            // 关掉律动条时，歌词铺满、按钮之外不留空
+            LyricCol.Width = new GridLength(1, GridUnitType.Star);
+            LyricHost.MaxWidth = Math.Round(Math.Max(40, band - controls), 1);
+            return;
+        }
+
+        fixedW += 2;                                     // VizHost 左边距
+        band = Math.Max(80, rowW - fixedW);
+
+        var bars = Math.Clamp(_settings.VizBars, 4, 64);
+        var pct = Math.Clamp(_settings.VizWidthPercent, 10, 70);
+
+        // 歌词短到能放下时，律动条吃满「歌词右端到按钮」的全部宽度；长句时按占比收着放。
+        // 两种情况都用 max() 平滑过渡，不会出现「一定长度就突然变宽/变窄」的跳变。
+        var textW = MeasureText(LyricText);
+        if (TrackHost.Visibility == Visibility.Visible)
+            textW += Math.Min(MeasureText(TrackText), TrackHost.MaxWidth) + TrackHost.Margin.Right;
+        textW = Math.Max(20, textW);
+
+        var pctW = band * pct / 100.0;
+        var fillW = band - textW - controls;
+        var vizW = Math.Max(pctW, fillW);
+        vizW = Math.Clamp(vizW, 24, Math.Max(24, band - controls - 40));
+
+        VizHost.Width = Math.Round(vizW, 1);
+
+        // 歌词列用固定像素宽：右端永远贴着律动条左端，且不会被 Auto 列的测量误差撑开
+        var lyricW = Math.Max(40, band - VizHost.Width - controls);
+        if (textW < lyricW) lyricW = Math.Max(40, Math.Min(lyricW, textW));
+        LyricCol.Width = new GridLength(Math.Round(lyricW, 1));
+        LyricHost.MaxWidth = Math.Round(lyricW, 1);
+
+        // 粗细：先按设定值，撞到「不重叠」上限就自动收
+        var barW = Math.Clamp((double)_settings.VizBarWidth, 1, 8);
+        var avail = VizHost.Width;
+        var maxBarW = (avail - (bars - 1)) / bars;
+        if (maxBarW < 1)
+        {
+            barW = Math.Max(0.8, avail / bars * 0.72);
+        }
+        else if (barW > maxBarW)
+        {
+            barW = Math.Floor(maxBarW * 2) / 2;
+        }
+
+        var gap = bars > 1 ? (avail - bars * barW) / (bars - 1) : 0;
+        gap = Math.Clamp(gap, 0.5, 12);
+
+        if (_vizBarCount != bars)
+        {
+            _vizRects.Clear();
+            VizCanvas.Children.Clear();
+            for (var i = 0; i < bars; i++)
+            {
+                var r = new Rectangle
+                {
+                    Width = barW,
+                    Height = 0.8,
+                    RadiusX = barW / 2,
+                    RadiusY = barW / 2,
+                    Fill = _vizBrush,
+                    Opacity = 0.92
+                };
+                _vizRects.Add(r);
+                VizCanvas.Children.Add(r);
+            }
+
+            _vizBarCount = bars;
+        }
+
+        for (var i = 0; i < _vizRects.Count; i++)
+        {
+            var r = _vizRects[i];
+            r.Width = barW;
+            r.RadiusX = barW / 2;
+            r.RadiusY = barW / 2;
+            Canvas.SetLeft(r, i * (barW + gap));
+        }
+
+        ApplyVizFade();
+        RenderViz();
+    }
+
+    /// <summary>律动条不做渐隐（用户要求：渐隐只对歌词生效），接缝靠歌词那一侧的渐隐处理。</summary>
+    private void ApplyVizFade()
+    {
+        VizHost.OpacityMask = null;
+    }
+
+    private void RenderViz()
+    {
+        if (_viz is null || !_settings.VizEnabled || _vizRects.Count == 0) return;
+
+        var h = VizHost.ActualHeight;
+        if (h <= 1) h = Math.Max(8, Height - 6);
+
+        var data = _viz.Snapshot();
+        var center = _settings.VizBase == 1;
+
+        for (var i = 0; i < _vizRects.Count; i++)
+        {
+            var v = i < data.Length ? Math.Clamp(data[i], 0f, 1f) : 0f;
+            var bh = Math.Max(0.8, v * h);
+            var r = _vizRects[i];
+            r.Height = bh;
+            Canvas.SetTop(r, center ? (h - bh) / 2 : h - bh);
+        }
+    }
+
+    private void OnVizHostSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ApplyVizFade();
+        RenderViz();
     }
 
     private void OnRootEnter(object sender, MouseEventArgs e) => ShowControls(true);
-
     private void OnRootLeave(object sender, MouseEventArgs e) => ShowControls(false);
+
+    /// <summary>右键显式弹菜单：挂进任务栏那种半透明窗口上，默认的 ContextMenu 经常不触发。</summary>
+    private void OnRootRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (Shell.ContextMenu is not { } menu) return;
+
+        menu.PlacementTarget = this;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
 
     private void OnLyricHostSizeChanged(object sender, SizeChangedEventArgs e) => DebounceScroll();
 
@@ -652,8 +914,34 @@ public partial class EmbeddedBar : Window
     /// <summary>歌词左右两端线性渐隐；短句不渐隐，避免把字割掉。</summary>
     private void ApplyFade()
     {
-        LyricHost.OpacityMask = FadeMask(LyricHost, _overflow);
+        // 律动条在旁边时，右端始终渐隐一点，避免文字硬切在律动条边上
+        var rightOnly = _settings.VizEnabled && VizHost.Visibility == Visibility.Visible;
+        LyricHost.OpacityMask = rightOnly ? EdgeFade(LyricHost, left: false) : FadeMask(LyricHost, _overflow);
         ApplyTrackFade();
+    }
+
+    /// <summary>只在一端渐隐（律动条占位时用）。</summary>
+    private LinearGradientBrush? EdgeFade(FrameworkElement host, bool left)
+    {
+        var fade = Math.Clamp(_settings.EmbFade, 0, 60);
+        var width = host.ActualWidth;
+
+        if (fade <= 0 || width < 8) return null;
+
+        var f = Math.Min(0.45, fade / width);
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 0),
+            MappingMode = BrushMappingMode.RelativeToBoundingBox,
+        };
+
+        brush.GradientStops.Add(new GradientStop(left ? Color.FromArgb(0, 0, 0, 0) : Colors.Black, 0));
+        brush.GradientStops.Add(new GradientStop(Colors.Black, left ? f : 1 - f));
+        brush.GradientStops.Add(new GradientStop(left ? Colors.Black : Color.FromArgb(0, 0, 0, 0), 1));
+        brush.Freeze();
+
+        return brush;
     }
 
     /// <summary>歌名滚动时两端同样渐隐（和歌词用同一套渐变宽度）。</summary>
@@ -838,19 +1126,35 @@ public partial class EmbeddedBar : Window
 
         // 设置窗口开着的时候冻结布局与配色：那期间托盘矩形本来就在跳，
         // 跟着重排就会看到条「跳一下 / 颜色变一下」。
+        // 但可见性还得继续跟着算，否则开着设置页时「全屏让位」就不生效了。
         if (Application.Current is App { BarLayoutFrozen: true })
         {
             if (_state == EmbedState.Overlay) Raise();
+            ApplyVisibility();
             return;
         }
 
-        if (_tickCount % 40 == 0)
+        if (_tickCount % 6 == 0)
         {
             var lay = Taskbar.Probe();
             if (lay is not null)
             {
-                ApplyColors(lay);
-                Place(lay);
+                // 托盘那排图标随时会变长变短（定位、麦克风、通知、U 盘…），Start 菜单弹出时
+                // 图标组也会整体位移。位置必须跟得紧，否则条会压住最右边那排控件；
+                // 但单帧的矩形抖动不能跟（见 Place 里的两帧确认）。
+                var moved = lay.Hwnd != _layHwnd ||
+                            lay.TrayLeft != _layTrayLeft ||
+                            lay.IconsRight != _layIconsRight;
+
+                if (moved || _tickCount % 40 == 0)
+                {
+                    _layHwnd = lay.Hwnd;
+                    _layTrayLeft = lay.TrayLeft;
+                    _layIconsRight = lay.IconsRight;
+
+                    ApplyColors(lay);
+                    Place(lay);
+                }
             }
         }
         else if (_state == EmbedState.Overlay)
@@ -875,6 +1179,13 @@ public partial class EmbeddedBar : Window
 
         var lay = Taskbar.Probe();
         var visible = Taskbar.TaskbarVisible(lay);
+
+        // 显示层级：选「让位」时，前台盖满整屏（全屏游戏、全屏播放器、演示）就藏起来；
+        // 选「始终置顶」就一直浮在上面，不再被全屏盖住。
+        if (_settings.ZMode == 0 && Native.IsForegroundFullscreen())
+        {
+            visible = false;
+        }
 
         // 可见性变化必须连续三次一致才生效。SHQueryUserNotificationState 在窗口切换、
         // 弹出全屏视频、通知弹出的瞬间会翻一下，直接跟着翻就会「整条闪一下又回来」。
