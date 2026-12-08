@@ -707,6 +707,7 @@ public partial class EmbeddedBar : Window
             _viz?.Stop();
             VizHost.Visibility = Visibility.Collapsed;
             VizHost.Width = 0;
+            UpdateVizLayout();   // 也要重算歌词列，否则「歌词宽度」在关掉律动条时不生效
             return;
         }
 
@@ -755,11 +756,24 @@ public partial class EmbeddedBar : Window
         var controls = _controlsOpen ? 96.0 : 0.0;
         var band = Math.Max(80, rowW - fixedW);
 
+        // 「歌词宽度」锁了就用锁定的像素宽，没锁才跟着内容/占比走
+        var lockedW = _settings.EmbLyricWidth > 0
+            ? Math.Clamp((double)_settings.EmbLyricWidth, 40, 1200)
+            : 0.0;
+
         if (!_settings.VizEnabled)
         {
-            // 关掉律动条时，歌词铺满、按钮之外不留空
-            LyricCol.Width = new GridLength(1, GridUnitType.Star);
-            LyricHost.MaxWidth = Math.Round(Math.Max(40, band - controls), 1);
+            if (lockedW > 0)
+            {
+                LyricCol.Width = new GridLength(Math.Round(lockedW, 1));
+                LyricHost.MaxWidth = Math.Round(lockedW, 1);
+            }
+            else
+            {
+                // 关掉律动条时，歌词铺满、按钮之外不留空
+                LyricCol.Width = new GridLength(1, GridUnitType.Star);
+                LyricHost.MaxWidth = Math.Round(Math.Max(40, band - controls), 1);
+            }
             return;
         }
 
@@ -776,16 +790,26 @@ public partial class EmbeddedBar : Window
             textW += Math.Min(MeasureText(TrackText), TrackHost.MaxWidth) + TrackHost.Margin.Right;
         textW = Math.Max(20, textW);
 
-        var pctW = band * pct / 100.0;
-        var fillW = band - textW - controls;
-        var vizW = Math.Max(pctW, fillW);
-        vizW = Math.Clamp(vizW, 24, Math.Max(24, band - controls - 40));
+        double vizW, lyricW;
+        if (lockedW > 0)
+        {
+            // 歌词宽度锁死：律动条吃掉剩下的全部宽度
+            lyricW = Math.Max(40, Math.Min(lockedW, band - controls - 40));
+            vizW = Math.Max(24, band - lyricW - controls);
+        }
+        else
+        {
+            var pctW = band * pct / 100.0;
+            var fillW = band - textW - controls;
+            vizW = Math.Max(pctW, fillW);
+            vizW = Math.Clamp(vizW, 24, Math.Max(24, band - controls - 40));
+            lyricW = Math.Max(40, band - vizW - controls);
+            if (textW < lyricW) lyricW = Math.Max(40, Math.Min(lyricW, textW));
+        }
 
         VizHost.Width = Math.Round(vizW, 1);
 
         // 歌词列用固定像素宽：右端永远贴着律动条左端，且不会被 Auto 列的测量误差撑开
-        var lyricW = Math.Max(40, band - VizHost.Width - controls);
-        if (textW < lyricW) lyricW = Math.Max(40, Math.Min(lyricW, textW));
         LyricCol.Width = new GridLength(Math.Round(lyricW, 1));
         LyricHost.MaxWidth = Math.Round(lyricW, 1);
 
